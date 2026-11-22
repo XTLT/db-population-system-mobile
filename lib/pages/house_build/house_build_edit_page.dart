@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../api/house_build_api.dart';
+import 'signature_pad_page.dart';
 
 /// 宅基地建房申请录入/编辑：申请表 + 审批表两个页签，保存后可导出 Excel/PDF。
 class HouseBuildEditPage extends StatefulWidget {
@@ -245,6 +246,36 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
     }
   }
 
+  bool get _hasSignature =>
+      (_data['applicant_signature'] ?? '').toString().trim().isNotEmpty;
+
+  String _signatureStatusText() {
+    if (!_hasSignature) return '未签名。可直接保存草稿，导出 PDF 时落款处保留空白手签位。';
+    final at = (_data['applicant_signature_at'] ?? '').toString().trim();
+    return at.isEmpty ? '已签名，导出 PDF 会嵌入签名图。' : '已签名（$at），导出 PDF 会嵌入签名图。';
+  }
+
+  Future<void> _openSignaturePad() async {
+    final result = await Navigator.of(context).push<SignatureCapture>(
+      MaterialPageRoute(builder: (_) => const SignaturePadPage()),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _data['applicant_signature'] = result.base64Png;
+      _data['applicant_signature_at'] = result.signedAt;
+      _version++;
+    });
+    _toast('申请人签名已更新，保存后导出 PDF 会嵌入');
+  }
+
+  void _clearSignature() {
+    setState(() {
+      _data['applicant_signature'] = '';
+      _data['applicant_signature_at'] = '';
+      _version++;
+    });
+  }
+
   Future<void> _export(String fmt) async {
     if (_appId.isEmpty) {
       _toast('请先保存，再导出打印文件');
@@ -274,6 +305,7 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
     'village_date', 'approval_land_area', 'approval_foundation_area',
     'approval_address', 'approval_build_type', 'approval_land_type',
     'approval_house_floor_area', 'approval_floors', 'approval_height',
+    'applicant_signature', 'applicant_signature_at',
   ];
 
   @override
@@ -404,6 +436,38 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
         ]),
         _card('申请理由', [
           _field('apply_reason', '申请理由', lines: 3),
+        ]),
+        _card('申请人手签（仅嵌入申请表 PDF）', [
+          Text(
+            _signatureStatusText(),
+            style: TextStyle(
+              fontSize: 12,
+              color: _hasSignature ? Colors.green.shade700 : Colors.grey,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: _openSignaturePad,
+                icon: const Icon(Icons.gesture, size: 18),
+                label: Text(_hasSignature ? '重新签名' : '手写签名'),
+              ),
+              if (_hasSignature) ...[
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: _clearSignature,
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('清除'),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            '村负责人和五个审批机构仍保留打印后手写/盖章；Excel 只留空白手签位，不嵌签名图。',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
         ]),
         _card('村（组）意见', [
           _field('village_opinion', '意见', lines: 3),

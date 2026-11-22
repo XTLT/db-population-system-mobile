@@ -376,6 +376,36 @@ class PersonApi {
     }
   }
 
+  /// 下载完整离线包：全部人员 + 补贴聚合 + 就读信息。
+  ///
+  /// 与旧 [fetchAllPersons] 分开，避免旧调用把大响应误当普通人员列表。
+  static Future<Map<String, dynamic>> fetchOfflineBundle() async {
+    try {
+      final response = await _dio.get(
+        '/api/persons/lookup-all',
+        queryParameters: {
+          'with_subsidies': '1',
+          'with_education': '1',
+        },
+        options: Options(receiveTimeout: const Duration(seconds: 120)),
+      );
+      if (response.statusCode != 200) {
+        throw Exception('下载失败: ${response.statusCode}');
+      }
+      final data = response.data;
+      if (data is! Map) throw Exception('下载离线数据格式错误');
+      return Map<String, dynamic>.from(data);
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      if (data is Map && data['error'] != null) {
+        throw Exception(data['error'].toString());
+      }
+      throw Exception('下载完整离线数据失败，请检查网络连接');
+    } catch (e) {
+      throw Exception('下载完整离线数据失败: $e');
+    }
+  }
+
   static Future<Map<String, dynamic>> getStatistics() async {
     try {
       final response = await _dio.get('/api/statistics');

@@ -1,5 +1,6 @@
 
 
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
@@ -8,6 +9,7 @@ import '../config/app_config.dart';
 
 class SecureImage extends StatefulWidget {
   final String url;
+  final String? localPath;
   final BoxFit fit;
   final Widget? placeholder;
   final Widget? errorWidget;
@@ -15,6 +17,7 @@ class SecureImage extends StatefulWidget {
   const SecureImage({
     super.key,
     required this.url,
+    this.localPath,
     this.fit = BoxFit.cover,
     this.placeholder,
     this.errorWidget,
@@ -40,7 +43,8 @@ class _SecureImageState extends State<SecureImage> {
   @override
   void didUpdateWidget(SecureImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) {
+    if (oldWidget.url != widget.url ||
+        oldWidget.localPath != widget.localPath) {
       _cacheBuster = DateTime.now().millisecondsSinceEpoch;
       _loadImage();
     }
@@ -53,6 +57,32 @@ class _SecureImageState extends State<SecureImage> {
       _isLoading = true;
       _error = null;
     });
+
+    final localPath = widget.localPath;
+    if (localPath != null && localPath.isNotEmpty) {
+      try {
+        final file = File(localPath);
+        if (await file.exists()) {
+          final bytes = await file.readAsBytes();
+          if (!mounted) return;
+          setState(() {
+            _imageData = bytes;
+            _isLoading = false;
+          });
+          return;
+        }
+      } catch (_) {
+        // 本地缓存读失败时，若还有 url 就继续走网络。
+      }
+    }
+
+    if (widget.url.isEmpty) {
+      setState(() {
+        _error = '照片未缓存';
+        _isLoading = false;
+      });
+      return;
+    }
 
     try {
       final dio = ApiClient().dio;

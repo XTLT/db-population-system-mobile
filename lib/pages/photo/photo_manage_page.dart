@@ -182,16 +182,24 @@ class _PhotoManagePageState extends State<PhotoManagePage> {
     
     if (confirmed != true) return;
     
-    final success = await PhotoService.deletePhoto(widget.idCard, photoType);
-    
+    final isConnected = await ConnectivityService().isConnected();
+    final success = isConnected
+        ? await PhotoService.deletePhoto(widget.idCard, photoType)
+        : await PhotoService.deletePhotoOffline(
+            personId: widget.idCard,
+            photoType: photoType,
+          );
     if (success) {
-      
+      await PhotoService.deleteCachedPhoto(widget.idCard, photoType);
       setState(() {
         _cacheBuster = DateTime.now().millisecondsSinceEpoch;
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('删除成功')),
+          SnackBar(
+            content: Text(isConnected ? '删除成功' : '已离线删除，联网后自动同步'),
+            backgroundColor: isConnected ? null : Colors.orange,
+          ),
         );
       }
       _loadPhotos();
@@ -301,6 +309,7 @@ class _PhotoManagePageState extends State<PhotoManagePage> {
   }
   
   Future<void> _executeBatchDelete() async {
+    final messenger = ScaffoldMessenger.of(context);
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -308,7 +317,36 @@ class _PhotoManagePageState extends State<PhotoManagePage> {
     );
     
     try {
-      final photosToDelete = _selectedPhotoTypes.map((photoType) => {
+      final photoTypes = _selectedPhotoTypes.toList();
+      final isConnected = await ConnectivityService().isConnected();
+
+      if (!isConnected) {
+        for (final photoType in photoTypes) {
+          await PhotoService.deletePhotoOffline(
+            personId: widget.idCard,
+            photoType: photoType,
+          );
+          await PhotoService.deleteCachedPhoto(widget.idCard, photoType);
+        }
+        if (mounted) {
+          Navigator.pop(context);
+          setState(() {
+            _isSelectionMode = false;
+            _selectedPhotoTypes.clear();
+            _cacheBuster = DateTime.now().millisecondsSinceEpoch;
+          });
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('已离线删除，联网后自动同步'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+          _loadPhotos();
+        }
+        return;
+      }
+
+      final photosToDelete = photoTypes.map((photoType) => {
         'id_card': widget.idCard,
         'photo_type': photoType,
       }).toList();
@@ -320,13 +358,14 @@ class _PhotoManagePageState extends State<PhotoManagePage> {
       }
       
       if (result['success'] == true && mounted) {
+        await PhotoService.deleteCachedPhotos(widget.idCard, photoTypes);
         final message = '成功删除 ${result['deleted']} 张照片';
         if (result['not_found'] > 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          messenger.showSnackBar(
             SnackBar(content: Text('$message，${result['not_found']} 张未找到')),
           );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
+          messenger.showSnackBar(
             SnackBar(content: Text(message)),
           );
         }
@@ -516,9 +555,12 @@ class _PhotoManagePageState extends State<PhotoManagePage> {
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: hasPhoto && photo['url'] != null
+                      child: hasPhoto &&
+                              (photo['url'] != null ||
+                                  photo['local_path'] != null)
                           ? SecureImage(
                               url: '${photo['url']}?t=$_cacheBuster',
+                              localPath: photo['local_path']?.toString(),
                               fit: BoxFit.cover,
                               placeholder: const Center(
                                 child: CircularProgressIndicator(),
@@ -592,13 +634,16 @@ class _PhotoManagePageState extends State<PhotoManagePage> {
   }
   
   void _showPhotoPreview(Map<String, dynamic> photo) {
-    
-    final photoUrl = '${AppConfig.apiBaseUrl}${photo['url']}?t=$_cacheBuster';
+    final localPath = photo['local_path']?.toString();
+    final photoUrl = photo['url'] == null
+        ? ''
+        : '${AppConfig.apiBaseUrl}${photo['url']}?t=$_cacheBuster';
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => _PhotoPreviewPage(
           photoUrl: photoUrl,
+          localPath: localPath,
           photoType: photo['photo_type'],
         ),
       ),
@@ -609,10 +654,12 @@ class _PhotoManagePageState extends State<PhotoManagePage> {
 
 class _PhotoPreviewPage extends StatelessWidget {
   final String photoUrl;
+  final String? localPath;
   final String photoType;
   
   const _PhotoPreviewPage({
     required this.photoUrl,
+    this.localPath,
     required this.photoType,
   });
   
@@ -626,6 +673,7 @@ class _PhotoPreviewPage extends StatelessWidget {
         child: InteractiveViewer(
           child: SecureImage(
             url: photoUrl,
+            localPath: localPath,
             fit: BoxFit.contain,
             placeholder: const Center(child: CircularProgressIndicator()),
             errorWidget: const Center(child: Icon(Icons.error, size: 48)),

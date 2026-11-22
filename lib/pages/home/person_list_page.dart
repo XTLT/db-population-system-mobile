@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import '../../models/person.dart';
 import '../../api/person_api.dart';
 import '../../api/batch_operation_api.dart';
 import '../../services/offline_data_service.dart';
 import '../../services/person_offline_store.dart';
+import '../../services/connectivity_service.dart';
 import '../person/person_detail_page.dart';
 import '../house_build/house_build_list_page.dart';
 import '../search/advanced_search_page.dart';
@@ -22,14 +26,49 @@ class _PersonListPageState extends State<PersonListPage> {
   String? _errorMessage;
   bool _usingOfflineData = false;
   DateTime? _offlineSavedAt;
-  
+  bool _reloadingOnline = false;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+
   bool _isSelectionMode = false;
   Set<String> _selectedIds = {};
-  
+
   String? _selectedField;
   String? _newValue;
   final _valueController = TextEditingController();
-  
+
+  @override
+  void initState() {
+    super.initState();
+    _connectivitySub = ConnectivityService()
+        .onConnectivityChanged
+        .listen(_onConnectivityChanged);
+  }
+
+  /// 网络恢复后自动用同一搜索词重新查在线，避免页面一直停在离线快照。
+  Future<void> _onConnectivityChanged(
+    List<ConnectivityResult> results,
+  ) async {
+    if (results.contains(ConnectivityResult.none) || _reloadingOnline) return;
+    if (!_usingOfflineData) return;
+    _reloadingOnline = true;
+    try {
+      if (!await ConnectivityService().isConnected()) return;
+      if (!mounted || !_usingOfflineData) return;
+      final raw = _searchController.text.trim();
+      if (raw.isEmpty) {
+        setState(() => _usingOfflineData = false);
+        return;
+      }
+      await _search();
+      if (!mounted || _usingOfflineData) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('网络已恢复，已切回在线查询')),
+      );
+    } finally {
+      _reloadingOnline = false;
+    }
+  }
+
   void _toggleSelectionMode() {
     setState(() {
       _isSelectionMode = !_isSelectionMode;
@@ -38,7 +77,7 @@ class _PersonListPageState extends State<PersonListPage> {
       }
     });
   }
-  
+
   void _toggleSelection(String id) {
     setState(() {
       if (_selectedIds.contains(id)) {
@@ -48,12 +87,12 @@ class _PersonListPageState extends State<PersonListPage> {
       }
     });
   }
-  
+
   void _batchEdit() {
     _selectedField = null;
     _newValue = null;
     _valueController.clear();
-    
+
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -113,8 +152,7 @@ class _PersonListPageState extends State<PersonListPage> {
                   },
                 ),
                 const SizedBox(height: 16),
-                if (_selectedField != null)
-                  _buildValueInput(setState),
+                if (_selectedField != null) _buildValueInput(setState),
               ],
             ),
           ),
@@ -134,7 +172,7 @@ class _PersonListPageState extends State<PersonListPage> {
       ),
     );
   }
-  
+
   Widget _buildValueInput(StateSetter setState) {
     if (_selectedField == 'is_dead') {
       return DropdownButtonFormField<String>(
@@ -168,31 +206,29 @@ class _PersonListPageState extends State<PersonListPage> {
       );
     }
   }
-  
+
   Future<void> _executeBatchEdit(BuildContext dialogContext) async {
     Navigator.pop(dialogContext);
-    
-    
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-    
+
     try {
       final updates = <String, dynamic>{};
       updates[_selectedField!] = _newValue!;
-      
+
       final result = await BatchOperationApi.batchUpdatePersons(
         _selectedIds.toList(),
         updates,
       );
-      
-      
+
       if (mounted) {
         Navigator.pop(context);
       }
-      
+
       if (result['success'] == true && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('成功更新 ${result['updated']} 条记录')),
@@ -201,7 +237,6 @@ class _PersonListPageState extends State<PersonListPage> {
         _loadPersons();
       }
     } catch (e) {
-      
       if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -210,9 +245,8 @@ class _PersonListPageState extends State<PersonListPage> {
       }
     }
   }
-  
+
   void _loadPersons() {
-    
     if (_searchController.text.trim().isNotEmpty) {
       _search();
     } else {
@@ -221,7 +255,7 @@ class _PersonListPageState extends State<PersonListPage> {
       });
     }
   }
-  
+
   void _batchDelete() {
     showDialog(
       context: context,
@@ -281,25 +315,23 @@ class _PersonListPageState extends State<PersonListPage> {
       ),
     );
   }
-  
+
   Future<void> _executeBatchDelete() async {
-    
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-    
+
     try {
       final result = await BatchOperationApi.batchDeletePersons(
         _selectedIds.toList(),
       );
-      
-      
+
       if (mounted) {
         Navigator.pop(context);
       }
-      
+
       if (result['success'] == true && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('成功删除 ${result['deleted']} 条记录')),
@@ -308,7 +340,6 @@ class _PersonListPageState extends State<PersonListPage> {
         _loadPersons();
       }
     } catch (e) {
-      
       if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -317,7 +348,7 @@ class _PersonListPageState extends State<PersonListPage> {
       }
     }
   }
-  
+
   Future<void> _search() async {
     final raw = _searchController.text.trim();
     if (raw.isEmpty) {
@@ -335,12 +366,40 @@ class _PersonListPageState extends State<PersonListPage> {
     final isPhone = RegExp(r'^1[3-9][0-9]{9}$').hasMatch(input);
     final isNumeric = RegExp(r'^[0-9]{1,20}$').hasMatch(input);
 
+    // 只在真正没有网络时直接查本地快照；网络恢复后应自动回到在线查询，
+    // 不能因为上一次曾回退离线就一直停留在旧快照。
+    final online = await ConnectivityService().isConnected();
+    final preferOffline = !online;
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
       _persons = [];
-      _usingOfflineData = false;
+      if (!preferOffline) _usingOfflineData = false;
     });
+
+    if (preferOffline) {
+      final offline = await _searchOffline(raw);
+      if (offline != null) {
+        if (!mounted) return;
+        setState(() {
+          _persons = offline;
+          _isLoading = false;
+          _errorMessage = null;
+          _usingOfflineData = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              offline.isEmpty
+                  ? '离线数据中未找到相关记录（下载于 ${_formatOfflineTime()}）'
+                  : '已使用离线数据：找到 ${offline.length} 条（下载于 ${_formatOfflineTime()}）',
+            ),
+          ),
+        );
+        return;
+      }
+    }
 
     try {
       List<Person> results;
@@ -361,7 +420,7 @@ class _PersonListPageState extends State<PersonListPage> {
       } else {
         results = await PersonApi.searchByName(raw);
       }
-      
+
       setState(() {
         _persons = results;
         _isLoading = false;
@@ -372,7 +431,7 @@ class _PersonListPageState extends State<PersonListPage> {
           results.map((p) => p.toJson()).toList(),
         );
       }
-      
+
       if (results.isEmpty && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('未找到相关记录')),
@@ -438,128 +497,39 @@ class _PersonListPageState extends State<PersonListPage> {
     return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
   }
 
-  /// 断网时只展示已下载的全字段，不请求详情接口。
-  void _showOfflinePerson(Person person) {
-    const labels = <String, String>{
-      'name': '姓名',
-      'id_card': '身份证',
-      'hu_hao': '户号',
-      'address': '地址',
-      'group_name': '小组',
-      'relation': '与户主关系',
-      'phone': '电话',
-      'age': '年龄',
-      'is_dead': '是否死亡',
-      'death_date': '死亡日期',
-      'poor_type': '贫困类型',
-      'disability': '残疾',
-      'disability_type': '残疾类型',
-      'dis_level': '残疾等级',
-      'dibao': '低保',
-      'jisheng': '计生',
-      'tekun': '特困',
-      'tekun_type': '特困类型',
-      'social_card1': '社保卡1',
-      'social_card2': '社保卡2',
-      'social_card3': '社保卡3',
-      'social_card2_source': '社保卡2来源',
-      'social_card3_source': '社保卡3来源',
-      'is_migrated': '是否迁出',
-      'migration_date': '迁出日期',
-      'migration_place': '迁出地',
-      'migration_reason': '迁出原因',
-      'land_area': '土地面积',
-      'land_area_change_reason': '土地面积变动原因',
-      'land_area_change_time': '土地面积变动时间',
-      'local_welfare_forest_area': '地方公益林面积',
-      'local_welfare_forest_change_reason': '地方公益林变动原因',
-      'local_welfare_forest_change_time': '地方公益林变动时间',
-      'national_welfare_forest_area': '国家公益林面积',
-      'national_welfare_forest_change_reason': '国家公益林变动原因',
-      'national_welfare_forest_change_time': '国家公益林变动时间',
-      'commercial_forest_area': '商品林面积',
-      'commercial_forest_change_reason': '商品林变动原因',
-      'commercial_forest_change_time': '商品林变动时间',
-      'remark': '备注',
-      'updated_at': '数据更新时间',
-    };
-    final data = person.toJson();
-    final rows = <MapEntry<String, String>>[];
-    for (final entry in labels.entries) {
-      final value = data[entry.key];
-      if (value == null) continue;
-      final text = value.toString().trim();
-      if (text.isEmpty) continue;
-      rows.add(MapEntry(entry.value, text));
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.75,
-          maxChildSize: 0.95,
-          builder: (_, controller) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${person.displayName}（离线数据）',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(sheetContext),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView.separated(
-                  controller: controller,
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (_, index) {
-                    final row = rows[index];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 120,
-                            child: Text(
-                              row.key,
-                              style: TextStyle(color: Colors.grey.shade700),
-                            ),
-                          ),
-                          Expanded(
-                            child: SelectableText(row.value),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+  /// 离线命中后也进入同一个详情页，不再单独弹只读/简易编辑层。
+  Future<void> _showOfflinePerson(Person person) async {
+    if ((person.idCard ?? '').isEmpty) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PersonDetailPage(
+          idCard: person.idCard!,
+          initialPerson: person,
+          preferOffline: true,
         ),
       ),
     );
+    if (!mounted) return;
+
+    // 详情页内的修改/删除都直接落到本地快照，返回列表时按快照刷新，
+    // 不能只依赖详情页 pop 的返回值（编辑后详情页本身还在栈上）。
+    final idCard = (person.idCard ?? '').trim();
+    final updated = await PersonOfflineStore.instance.getByIdCard(idCard);
+    if (!mounted) return;
+    final index = _persons.indexWhere(
+      (p) => (p.idCard ?? '').trim().toUpperCase() == idCard.toUpperCase(),
+    );
+    if (index < 0) return;
+    setState(() {
+      if (updated == null) {
+        _persons.removeAt(index);
+      } else {
+        _persons[index] = updated;
+      }
+    });
   }
-  
+
   Future<void> _navigateToAdvancedSearch() async {
     final results = await Navigator.push<List<Person>>(
       context,
@@ -567,14 +537,14 @@ class _PersonListPageState extends State<PersonListPage> {
         builder: (_) => const AdvancedSearchPage(),
       ),
     );
-    
+
     if (results != null && mounted) {
       setState(() {
         _persons = results;
         _isSelectionMode = false;
         _selectedIds.clear();
       });
-      
+
       if (results.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('未找到符合条件的记录')),
@@ -589,18 +559,17 @@ class _PersonListPageState extends State<PersonListPage> {
 
   @override
   void dispose() {
+    _connectivitySub?.cancel();
     _searchController.dispose();
     _valueController.dispose();
     super.dispose();
   }
-  
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isSelectionMode 
-            ? '已选择 ${_selectedIds.length} 项' 
-            : '人员列表'),
+        title: Text(_isSelectionMode ? '已选择 ${_selectedIds.length} 项' : '人员列表'),
         actions: [
           if (!_isSelectionMode)
             IconButton(
@@ -665,12 +634,14 @@ class _PersonListPageState extends State<PersonListPage> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.cloud_off, size: 18, color: Colors.orange.shade800),
+                  Icon(Icons.cloud_off,
+                      size: 18, color: Colors.orange.shade800),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '离线数据 · 下载于 ${_formatOfflineTime()}，可能不是最新',
-                      style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+                      style: TextStyle(
+                          fontSize: 12, color: Colors.orange.shade900),
                     ),
                   ),
                 ],
@@ -714,7 +685,7 @@ class _PersonListPageState extends State<PersonListPage> {
                           final person = _persons[index];
                           final personId = person.idCard ?? '';
                           final isSelected = _selectedIds.contains(personId);
-                          
+
                           return Card(
                             margin: const EdgeInsets.symmetric(
                               horizontal: 16,
@@ -724,7 +695,7 @@ class _PersonListPageState extends State<PersonListPage> {
                               leading: _isSelectionMode
                                   ? Checkbox(
                                       value: isSelected,
-                                      onChanged: personId.isNotEmpty 
+                                      onChanged: personId.isNotEmpty
                                           ? (_) => _toggleSelection(personId)
                                           : null,
                                     )
@@ -760,7 +731,8 @@ class _PersonListPageState extends State<PersonListPage> {
                                           ),
                                           decoration: BoxDecoration(
                                             color: Colors.blue.shade100,
-                                            borderRadius: BorderRadius.circular(12),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
                                           ),
                                           child: Text(
                                             person.displayAge,
@@ -779,7 +751,8 @@ class _PersonListPageState extends State<PersonListPage> {
                                           ),
                                           decoration: BoxDecoration(
                                             color: Colors.red.shade100,
-                                            borderRadius: BorderRadius.circular(12),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
                                           ),
                                           child: Text(
                                             '已死亡',
@@ -804,11 +777,11 @@ class _PersonListPageState extends State<PersonListPage> {
                                   ),
                                 ],
                               ),
-                              trailing: _isSelectionMode 
-                                  ? null 
+                              trailing: _isSelectionMode
+                                  ? null
                                   : const Icon(Icons.arrow_forward),
                               onTap: _isSelectionMode
-                                  ? personId.isNotEmpty 
+                                  ? personId.isNotEmpty
                                       ? () => _toggleSelection(personId)
                                       : null
                                   : () {
@@ -827,14 +800,15 @@ class _PersonListPageState extends State<PersonListPage> {
                                         );
                                       }
                                     },
-                              onLongPress: !_isSelectionMode && personId.isNotEmpty
-                                  ? () {
-                                      setState(() {
-                                        _isSelectionMode = true;
-                                        _selectedIds.add(personId);
-                                      });
-                                    }
-                                  : null,
+                              onLongPress:
+                                  !_isSelectionMode && personId.isNotEmpty
+                                      ? () {
+                                          setState(() {
+                                            _isSelectionMode = true;
+                                            _selectedIds.add(personId);
+                                          });
+                                        }
+                                      : null,
                             ),
                           );
                         },
@@ -862,9 +836,7 @@ class _PersonListPageState extends State<PersonListPage> {
                   ),
                   const Spacer(),
                   ElevatedButton.icon(
-                    onPressed: _selectedIds.length > 10 
-                        ? null 
-                        : _batchEdit,
+                    onPressed: _selectedIds.length > 10 ? null : _batchEdit,
                     icon: const Icon(Icons.edit),
                     label: const Text('批量编辑'),
                   ),

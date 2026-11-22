@@ -6,15 +6,16 @@ import '../../api/person_api.dart';
 import '../../utils/validators.dart';
 import '../../services/connectivity_service.dart';
 import '../../services/offline_data_service.dart';
+import '../../services/person_offline_store.dart';
 import '../../api/api_client.dart';
 import 'person_change_reason_dialog.dart';
 import 'person_form_data.dart';
 import 'person_form_widgets.dart';
 
 class PersonEditPage extends StatefulWidget {
-  final Person? person; 
-  final String? initialHuHao; 
-  
+  final Person? person;
+  final String? initialHuHao;
+
   const PersonEditPage({super.key, this.person, this.initialHuHao});
 
   @override
@@ -24,8 +25,7 @@ class PersonEditPage extends StatefulWidget {
 class _PersonEditPageState extends State<PersonEditPage> {
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
-  
-  
+
   late TextEditingController _idCardController;
   late TextEditingController _nameController;
   late TextEditingController _huHaoController;
@@ -41,15 +41,14 @@ class _PersonEditPageState extends State<PersonEditPage> {
   late TextEditingController _socialCard1Controller;
   late TextEditingController _socialCard2Controller;
   late TextEditingController _socialCard3Controller;
-  
+
   late TextEditingController _schoolNameController;
   late TextEditingController _classNameController;
   late TextEditingController _guardianController;
   late TextEditingController _guardianPhoneController;
   late TextEditingController _enrollmentDateController;
   late TextEditingController _graduationDateController;
-  
-  
+
   String? _isDead;
   String? _deathDate;
   String? _poorType;
@@ -60,7 +59,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
   String? _jisheng;
   String? _tekun;
   String? _tekunType;
-  
+
   String? _grade;
   String? _isLeftBehind;
   String? _studentStatus;
@@ -73,7 +72,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
     final s = (source != null && source.isNotEmpty) ? '（$source）' : '';
     return '$card$s';
   }
-  
+
   bool _isLoading = false;
   bool _autoFillFromIdCard = false;
   // 同户信息：用于提示"本户已有户主"，避免重复设户主被服务端拒绝
@@ -85,39 +84,55 @@ class _PersonEditPageState extends State<PersonEditPage> {
   String? _localWelfareForestChangeReason;
   String? _nationalWelfareForestChangeReason;
   String? _commercialForestChangeReason;
-  
+
   @override
   void initState() {
     super.initState();
-    
-    
-    _idCardController = TextEditingController(text: widget.person?.idCard ?? '');
+
+    _idCardController =
+        TextEditingController(text: widget.person?.idCard ?? '');
     _nameController = TextEditingController(text: widget.person?.name ?? '');
     _huHaoController = TextEditingController(
-      text: widget.person?.huHao ?? widget.initialHuHao ?? ''
-    );
-    _addressController = TextEditingController(text: widget.person?.address ?? '');
-    _groupNameController = TextEditingController(text: widget.person?.groupName ?? '');
-    _relationController = TextEditingController(text: widget.person?.relation ?? '');
+        text: widget.person?.huHao ?? widget.initialHuHao ?? '');
+    _addressController =
+        TextEditingController(text: widget.person?.address ?? '');
+    _groupNameController =
+        TextEditingController(text: widget.person?.groupName ?? '');
+    _relationController =
+        TextEditingController(text: widget.person?.relation ?? '');
     _phoneController = TextEditingController(text: widget.person?.phone ?? '');
-    _remarkController = TextEditingController(text: widget.person?.remark ?? '');
-    _landAreaController = TextEditingController(text: widget.person?.landArea ?? '');
-    _localWelfareForestAreaController = TextEditingController(text: widget.person?.localWelfareForestArea ?? '');
-    _nationalWelfareForestAreaController = TextEditingController(text: widget.person?.nationalWelfareForestArea ?? '');
-    _commercialForestAreaController = TextEditingController(text: widget.person?.commercialForestArea ?? '');
-    _socialCard1Controller = TextEditingController(text: widget.person?.socialCard1 ?? '');
-    _socialCard2Controller = TextEditingController(text: _socialCardDisplay(widget.person?.socialCard2, widget.person?.socialCard2Source));
-    _socialCard3Controller = TextEditingController(text: _socialCardDisplay(widget.person?.socialCard3, widget.person?.socialCard3Source));
+    _remarkController =
+        TextEditingController(text: widget.person?.remark ?? '');
+    _landAreaController =
+        TextEditingController(text: widget.person?.landArea ?? '');
+    _localWelfareForestAreaController = TextEditingController(
+        text: widget.person?.localWelfareForestArea ?? '');
+    _nationalWelfareForestAreaController = TextEditingController(
+        text: widget.person?.nationalWelfareForestArea ?? '');
+    _commercialForestAreaController =
+        TextEditingController(text: widget.person?.commercialForestArea ?? '');
+    _socialCard1Controller =
+        TextEditingController(text: widget.person?.socialCard1 ?? '');
+    _socialCard2Controller = TextEditingController(
+        text: _socialCardDisplay(
+            widget.person?.socialCard2, widget.person?.socialCard2Source));
+    _socialCard3Controller = TextEditingController(
+        text: _socialCardDisplay(
+            widget.person?.socialCard3, widget.person?.socialCard3Source));
 
-    
-    _schoolNameController = TextEditingController(text: widget.person?.education?.schoolName ?? '');
-    _classNameController = TextEditingController(text: widget.person?.education?.className ?? '');
-    _guardianController = TextEditingController(text: widget.person?.education?.guardian ?? '');
-    _guardianPhoneController = TextEditingController(text: widget.person?.education?.guardianPhone ?? '');
-    _enrollmentDateController = TextEditingController(text: widget.person?.education?.enrollmentDate ?? '');
-    _graduationDateController = TextEditingController(text: widget.person?.education?.graduationDate ?? '');
+    _schoolNameController =
+        TextEditingController(text: widget.person?.education?.schoolName ?? '');
+    _classNameController =
+        TextEditingController(text: widget.person?.education?.className ?? '');
+    _guardianController =
+        TextEditingController(text: widget.person?.education?.guardian ?? '');
+    _guardianPhoneController = TextEditingController(
+        text: widget.person?.education?.guardianPhone ?? '');
+    _enrollmentDateController = TextEditingController(
+        text: widget.person?.education?.enrollmentDate ?? '');
+    _graduationDateController = TextEditingController(
+        text: widget.person?.education?.graduationDate ?? '');
 
-    
     _isDead = widget.person?.isDead;
     _deathDate = widget.person?.deathDate;
     _poorType = widget.person?.poorType;
@@ -128,14 +143,13 @@ class _PersonEditPageState extends State<PersonEditPage> {
     _jisheng = widget.person?.jisheng;
     _tekun = widget.person?.tekun;
     _tekunType = widget.person?.tekunType;
-    
+
     _grade = normalizeGrade(widget.person?.education?.grade);
     _isLeftBehind = widget.person?.education?.isLeftBehind;
     _studentStatus = widget.person?.education?.studentStatus;
-    
-    
+
     _idCardController.addListener(_onIdCardChanged);
-    
+
     // 新增人员时：自动带出同户户号成员的地址和小组（与 desktop 端行为一致）
     final huhao = _huHaoController.text.trim();
     if (huhao.isNotEmpty) {
@@ -218,21 +232,19 @@ class _PersonEditPageState extends State<PersonEditPage> {
       // 查询失败静默（离线等场景不阻塞表单）
     }
   }
-  
+
   void _onIdCardChanged() {
     if (_autoFillFromIdCard) {
       final idCard = _idCardController.text;
       if (idCard.length == 15 || idCard.length == 18) {
-        
         final error = Validators.validateIdCard(idCard);
         if (error == null) {
-          
           setState(() {});
         }
       }
     }
   }
-  
+
   @override
   void dispose() {
     _huHaoDebounce?.cancel();
@@ -252,7 +264,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
     _socialCard1Controller.dispose();
     _socialCard2Controller.dispose();
     _socialCard3Controller.dispose();
-    
+
     _schoolNameController.dispose();
     _classNameController.dispose();
     _guardianController.dispose();
@@ -262,8 +274,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
     _scrollController.dispose();
     super.dispose();
   }
-  
-  
+
   // 入学/毕业日期推算见 person_form_data.dart（纯函数，可单测）
 
   /// 就读信息 payload：没有学校/年级/班级时返回 null（不提交空记录）。
@@ -488,23 +499,24 @@ class _PersonEditPageState extends State<PersonEditPage> {
       return;
     }
 
-    
     final newLandArea = _landAreaController.text.trim();
     final oldLandArea = widget.person?.landArea ?? '';
-    final newLocalWelfareForestArea = _localWelfareForestAreaController.text.trim();
-    final oldLocalWelfareForestArea = widget.person?.localWelfareForestArea ?? '';
-    final newNationalWelfareForestArea = _nationalWelfareForestAreaController.text.trim();
-    final oldNationalWelfareForestArea = widget.person?.nationalWelfareForestArea ?? '';
+    final newLocalWelfareForestArea =
+        _localWelfareForestAreaController.text.trim();
+    final oldLocalWelfareForestArea =
+        widget.person?.localWelfareForestArea ?? '';
+    final newNationalWelfareForestArea =
+        _nationalWelfareForestAreaController.text.trim();
+    final oldNationalWelfareForestArea =
+        widget.person?.nationalWelfareForestArea ?? '';
     final newCommercialForestArea = _commercialForestAreaController.text.trim();
     final oldCommercialForestArea = widget.person?.commercialForestArea ?? '';
-    
-    
-    if (widget.person != null && 
-        newLandArea != oldLandArea && 
+
+    if (widget.person != null &&
+        newLandArea != oldLandArea &&
         oldLandArea.isNotEmpty) {
       final reason = await _showLandAreaChangeDialog();
       if (reason == null) {
-        
         return;
       }
     }
@@ -556,11 +568,9 @@ class _PersonEditPageState extends State<PersonEditPage> {
       debugPrint('完整数据: $data');
       debugPrint('============================');
 
-      
       final isConnected = await ConnectivityService().isConnected();
 
       if (!isConnected) {
-        
         await _saveOffline(data);
 
         if (mounted) {
@@ -576,7 +586,6 @@ class _PersonEditPageState extends State<PersonEditPage> {
         return;
       }
 
-      
       bool success;
       String personId = '';
       bool educationFailed = false;
@@ -613,6 +622,20 @@ class _PersonEditPageState extends State<PersonEditPage> {
         }
       }
 
+      // 在线保存成功时同步刷新本机全量快照（若已下载），
+      // 避免联网改完再断网查询仍看到旧值。
+      if (success) {
+        try {
+          final localData = Map<String, dynamic>.from(data);
+          if (education != null) localData['__education'] = education;
+          await PersonOfflineStore.instance.applyLocalPerson(
+            localData,
+            isCreate: widget.person == null,
+            markLocalModified: false,
+          );
+        } catch (_) {}
+      }
+
       if (success && mounted) {
         debugPrint('========== 保存成功，返回 true ==========');
         // 清除统计缓存，确保统计数据及时更新
@@ -626,7 +649,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
             duration: Duration(seconds: educationFailed ? 4 : 2),
           ),
         );
-        Navigator.of(context).pop(true); 
+        Navigator.of(context).pop(true);
       } else {
         debugPrint('========== 保存失败 ==========');
         if (mounted) {
@@ -673,7 +696,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
       }
     }
   }
-  
+
   /// 新增页有姓名/身份证时返回要确认，避免误触返回丢掉刚填的一整页。
   bool get _hasUnsavedInput =>
       widget.person == null &&
@@ -743,7 +766,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                       inputFormatters: [
                         FilteringTextInputFormatter.allow(RegExp(r'[0-9Xx]')),
                       ],
-                      enabled: widget.person == null, 
+                      enabled: widget.person == null,
                     ),
                     _buildTextField(
                       controller: _nameController,
@@ -753,7 +776,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                     _buildTextField(
                       controller: _huHaoController,
                       label: '户号',
-                      enabled: widget.initialHuHao == null, 
+                      enabled: widget.initialHuHao == null,
                     ),
                     _buildRelationDropdown(),
                     _buildDropdown(
@@ -768,10 +791,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                     ),
                     if (_isDead == '是') _buildDeathDateField(),
                   ]),
-                  
                   const SizedBox(height: 24),
-                  
-                  
                   _buildSection('联系信息', [
                     _buildTextField(
                       controller: _phoneController,
@@ -794,10 +814,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                       maxLines: 1,
                     ),
                   ]),
-                  
                   const SizedBox(height: 24),
-                  
-                  
                   _buildSection('社会保障', [
                     _buildDropdown(
                       value: _poorType,
@@ -827,7 +844,16 @@ class _PersonEditPageState extends State<PersonEditPage> {
                       _buildDropdown(
                         value: _disabilityType,
                         label: '残疾类型',
-                        items: const ['', '视力残疾', '听力残疾', '言语残疾', '肢体残疾', '智力残疾', '精神残疾', '多重残疾'],
+                        items: const [
+                          '',
+                          '视力残疾',
+                          '听力残疾',
+                          '言语残疾',
+                          '肢体残疾',
+                          '智力残疾',
+                          '精神残疾',
+                          '多重残疾'
+                        ],
                         onChanged: (value) {
                           setState(() {
                             _disabilityType = value;
@@ -878,11 +904,13 @@ class _PersonEditPageState extends State<PersonEditPage> {
                           ),
                           if (!dibaoKnown)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 16, left: 4),
+                              padding:
+                                  const EdgeInsets.only(bottom: 16, left: 4),
                               child: Text(
                                 '历史值：$dibaoRaw（不在标准选项中，已保留原值，请重新选择以更新）',
                                 style: TextStyle(
-                                    fontSize: 12, color: Colors.orange.shade700),
+                                    fontSize: 12,
+                                    color: Colors.orange.shade700),
                               ),
                             ),
                         ],
@@ -924,10 +952,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                       ),
                     ],
                   ]),
-                  
                   const SizedBox(height: 24),
-                  
-                  
                   _buildSection('社保卡信息', [
                     _buildTextField(
                       controller: _socialCard1Controller,
@@ -945,10 +970,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                       readOnly: true,
                     ),
                   ]),
-
                   const SizedBox(height: 24),
-
-                  
                   _buildSection('就读信息', [
                     _buildTextField(
                       controller: _schoolNameController,
@@ -1003,34 +1025,35 @@ class _PersonEditPageState extends State<PersonEditPage> {
                       hintText: '自动计算，如：2029-06-30',
                     ),
                   ]),
-
                   const SizedBox(height: 24),
-
-                  
                   _buildSection('其他信息', [
                     _buildTextField(
                       controller: _landAreaController,
                       label: '土地面积（亩）',
                       validator: Validators.validateLandArea,
-                      keyboardType: TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          TextInputType.numberWithOptions(decimal: true),
                     ),
                     _buildTextField(
                       controller: _localWelfareForestAreaController,
                       label: '地方公益林（亩）',
                       validator: Validators.validateLocalWelfareForestArea,
-                      keyboardType: TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          TextInputType.numberWithOptions(decimal: true),
                     ),
                     _buildTextField(
                       controller: _nationalWelfareForestAreaController,
                       label: '国家公益林（亩）',
                       validator: Validators.validateNationalWelfareForestArea,
-                      keyboardType: TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          TextInputType.numberWithOptions(decimal: true),
                     ),
                     _buildTextField(
                       controller: _commercialForestAreaController,
                       label: '非国有天然商品林（亩）',
                       validator: Validators.validateCommercialForestArea,
-                      keyboardType: TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          TextInputType.numberWithOptions(decimal: true),
                     ),
                     _buildTextField(
                       controller: _remarkController,
@@ -1039,10 +1062,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                       maxLines: 3,
                     ),
                   ]),
-                  
                   const SizedBox(height: 32),
-                  
-                  
                   ElevatedButton(
                     onPressed: _isLoading ? null : _save,
                     style: ElevatedButton.styleFrom(
@@ -1056,14 +1076,13 @@ class _PersonEditPageState extends State<PersonEditPage> {
                           )
                         : const Text('保存'),
                   ),
-                  
                   const SizedBox(height: 16),
                 ],
               ),
             ),
     );
   }
-  
+
   /// 展示同户情况：已有户主时提前拦住"关系选户主"的重复提交；
   /// 编辑本人时区分"您就是本户户主"，避免误报。
   Widget _buildHouseholdHint() {

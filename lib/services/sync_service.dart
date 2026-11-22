@@ -1,4 +1,3 @@
-
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -7,6 +6,7 @@ import '../models/student.dart';
 import '../api/person_api.dart';
 import '../api/student_api.dart';
 import 'offline_data_service.dart';
+import 'person_offline_store.dart';
 import 'photo_service.dart';
 
 /// 同步层依赖的远端接口集合。
@@ -64,8 +64,7 @@ class DefaultSyncApi implements SyncApi {
       StudentApi.updateStudent(idCard, data);
 
   @override
-  Future<bool> deleteStudent(String idCard) =>
-      StudentApi.deleteStudent(idCard);
+  Future<bool> deleteStudent(String idCard) => StudentApi.deleteStudent(idCard);
 
   @override
   Future<Map<String, dynamic>> uploadPhoto({
@@ -162,6 +161,16 @@ class SyncService {
         result.failedCount++;
         debugPrint('同步操作失败 [${op.type}] ${op.entityId}: $e');
       }
+    }
+
+    // 没有残留的人员操作（pending/failed/conflict/syncing）时，
+    // 说明本地快照里的修改都已经提交成功，清掉“本地已修改”标记。
+    final remaining = await _store.getPendingOperations();
+    final hasPersonChanges = remaining.any(
+      (op) => op.entityType == 'person' && op.status != SyncStatus.synced,
+    );
+    if (!hasPersonChanges) {
+      await PersonOfflineStore.instance.markSynced();
     }
 
     await PhotoService.cleanSyncedOfflinePhotos();
@@ -340,7 +349,6 @@ class SyncService {
   }
 }
 
-
 class SyncResult {
   int totalOperations = 0;
   int successCount = 0;
@@ -352,8 +360,7 @@ class SyncResult {
 
   bool get isSuccess => failedCount == 0 && conflictCount == 0;
   String get summary {
-    final skipped =
-        skippedCount > 0 ? '，退避中: $skippedCount' : '';
+    final skipped = skippedCount > 0 ? '，退避中: $skippedCount' : '';
     return conflictCount > 0
         ? '成功: $successCount, 失败: $failedCount, 冲突: $conflictCount$skipped, 总计: $totalOperations'
         : '成功: $successCount, 失败: $failedCount$skipped, 总计: $totalOperations';
@@ -364,8 +371,7 @@ class SyncResult {
 /// 与普通失败区分开，避免被直接标记成"已同步"。
 class SyncConflictException implements Exception {
   final String message;
-  const SyncConflictException(
-      [this.message = '服务器记录已被修改，请人工核对']);
+  const SyncConflictException([this.message = '服务器记录已被修改，请人工核对']);
 
   @override
   String toString() => message;

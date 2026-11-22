@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import '../models/offline_operation.dart';
+import 'person_offline_store.dart';
 
 class OfflineDataService {
   static final OfflineDataService _instance = OfflineDataService._internal();
@@ -21,41 +22,38 @@ class OfflineDataService {
   void _notifyChanged() {
     revision.value = revision.value + 1;
   }
-  
-  
+
   Future<void> saveData(String key, dynamic data) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final dataKey = _offlineDataPrefix + key;
-      
+
       final offlineData = {
         'data': data,
         'saved_at': DateTime.now().toIso8601String(),
       };
-      
+
       await prefs.setString(dataKey, jsonEncode(offlineData));
     } catch (e) {
       debugPrint('OfflineDataService.saveData error: $e');
     }
   }
-  
-  
+
   Future<dynamic> getData(String key) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final dataKey = _offlineDataPrefix + key;
       final dataString = prefs.getString(dataKey);
-      
+
       if (dataString == null) return null;
-      
+
       final offlineData = jsonDecode(dataString);
       return offlineData['data'];
     } catch (e) {
       return null;
     }
   }
-  
-  
+
   Future<void> removeData(String key) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -65,13 +63,12 @@ class OfflineDataService {
       debugPrint('OfflineDataService.removeData error: $e');
     }
   }
-  
-  
+
   Future<void> clearAllData() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final keys = prefs.getKeys();
-      
+
       for (final key in keys) {
         if (key.startsWith(_offlineDataPrefix)) {
           await prefs.remove(key);
@@ -81,8 +78,7 @@ class OfflineDataService {
       debugPrint('OfflineDataService.clearAllData error: $e');
     }
   }
-  
-  
+
   Future<void> updateLastSyncTime() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -94,35 +90,32 @@ class OfflineDataService {
       debugPrint('OfflineDataService.updateLastSyncTime error: $e');
     }
   }
-  
-  
+
   Future<DateTime?> getLastSyncTime() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final timeString = prefs.getString(_lastSyncTimeKey);
-      
+
       if (timeString == null) return null;
-      
+
       return DateTime.parse(timeString);
     } catch (e) {
       return null;
     }
   }
-  
-  
+
   bool isDataExpired(DateTime savedTime, {int maxAgeInHours = 24}) {
     final now = DateTime.now();
     final difference = now.difference(savedTime);
     return difference.inHours > maxAgeInHours;
   }
-  
-  
+
   Future<int> getDataSize() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final keys = prefs.getKeys();
       int totalSize = 0;
-      
+
       for (final key in keys) {
         if (key.startsWith(_offlineDataPrefix)) {
           final value = prefs.getString(key);
@@ -131,49 +124,40 @@ class OfflineDataService {
           }
         }
       }
-      
+
       return totalSize;
     } catch (e) {
       return 0;
     }
   }
-  
-  
+
   Future<void> cachePersonList(List<dynamic> persons) async {
     await saveData('person_list', persons);
     await updateLastSyncTime();
   }
-  
-  
+
   Future<List<dynamic>?> getCachedPersonList() async {
     return await getData('person_list');
   }
-  
-  
+
   Future<void> cacheStudentList(List<dynamic> students) async {
     await saveData('student_list', students);
     await updateLastSyncTime();
   }
-  
-  
+
   Future<List<dynamic>?> getCachedStudentList() async {
     return await getData('student_list');
   }
-  
-  
+
   Future<void> cacheStatistics(Map<String, dynamic> stats) async {
     await saveData('statistics', stats);
     await updateLastSyncTime();
   }
-  
-  
+
   Future<Map<String, dynamic>?> getCachedStatistics() async {
     return await getData('statistics');
   }
 
-  
-
-  
   Future<void> queueOperation(OfflineOperation operation) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -189,7 +173,6 @@ class OfflineDataService {
     }
   }
 
-  
   Future<List<OfflineOperation>> getPendingOperations() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -206,7 +189,6 @@ class OfflineDataService {
     }
   }
 
-  
   Future<void> updateOperationStatus(
     String operationId,
     SyncStatus status, {
@@ -235,7 +217,6 @@ class OfflineDataService {
     }
   }
 
-  
   Future<void> incrementRetryCount(
     String operationId, {
     DateTime? nextRetryAt,
@@ -263,7 +244,6 @@ class OfflineDataService {
     }
   }
 
-  
   /// 删除队列项；若同一人员已无其他待同步操作，顺手清掉其离线缓存，
   /// 避免设置页的"离线数据"一直占空间。
   Future<void> removeOperation(String operationId) async {
@@ -317,9 +297,6 @@ class OfflineDataService {
     }
   }
 
-  
-
-  
   Future<void> saveConflict(
     OfflineOperation operation,
     Map<String, dynamic> serverData,
@@ -336,7 +313,6 @@ class OfflineDataService {
 
       await prefs.setString(_conflictsKey, jsonEncode(conflicts));
 
-      
       await updateOperationStatus(
         operation.id,
         SyncStatus.conflict,
@@ -348,7 +324,6 @@ class OfflineDataService {
     }
   }
 
-  
   Future<List<Map<String, dynamic>>> getConflicts() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -363,13 +338,11 @@ class OfflineDataService {
     }
   }
 
-  
   Future<void> resolveConflict(
     String operationId,
     String resolution,
   ) async {
     try {
-      
       final conflicts = await getConflicts();
       conflicts.removeWhere((conflict) {
         final operation = OfflineOperation.fromJson(conflict['operation']);
@@ -379,12 +352,9 @@ class OfflineDataService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_conflictsKey, jsonEncode(conflicts));
 
-      
       if (resolution == 'use_server') {
-        
         await removeOperation(operationId);
       } else if (resolution == 'use_local') {
-        
         await updateOperationStatus(operationId, SyncStatus.pending);
       }
       _notifyChanged();
@@ -393,7 +363,6 @@ class OfflineDataService {
     }
   }
 
-  
   Future<void> clearAllConflicts() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -403,9 +372,6 @@ class OfflineDataService {
     }
   }
 
-  
-
-  
   /// 人员操作入离线队列。
   ///
   /// 必须显式传入 [isCreate]：data 里始终带 id_card，若用 id_card 是否为空判断，
@@ -430,6 +396,14 @@ class OfflineDataService {
 
     await queueOperation(operation);
     await saveData('person_${personData['id_card']}', personData);
+    // 已下载过全量快照时，把本次修改立即合并进去，断网再查就是新值；
+    // 未下载过（_memory 为空）则静默跳过，不影响离线队列。
+    try {
+      await PersonOfflineStore.instance.applyLocalPerson(
+        personData,
+        isCreate: isCreate,
+      );
+    } catch (_) {}
   }
 
   /// 手动重试：把失败项复位为待同步，清零重试次数与退避时间。
@@ -458,7 +432,27 @@ class OfflineDataService {
     }
   }
 
-  
+  /// 离线删除人员：入队并在已下载快照中移除；联网后由 SyncService
+  /// 调用 `DELETE /api/person/<idCard>`。
+  Future<void> deletePersonOffline(String idCard) async {
+    final key = idCard.trim();
+    if (key.isEmpty) {
+      throw Exception('人员身份证号为空，无法删除');
+    }
+    final operation = OfflineOperation(
+      id: generateId(),
+      type: OperationType.delete,
+      entityType: 'person',
+      entityId: key,
+      data: const <String, dynamic>{},
+      createdAt: DateTime.now(),
+    );
+    await queueOperation(operation);
+    try {
+      await PersonOfflineStore.instance.removeByIdCard(key);
+    } catch (_) {}
+  }
+
   Future<void> saveStudentOffline(
     Map<String, dynamic> studentData, {
     required bool isCreate,
@@ -478,7 +472,6 @@ class OfflineDataService {
     await saveData('student_${studentData['id_card']}', studentData);
   }
 
-  
   String generateId() {
     return '${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}';
   }

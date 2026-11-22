@@ -80,6 +80,9 @@ void resetApiClientState() {
   ApiClient().resetEffectiveBaseUrl();
 }
 
+/// 当前 mock 的联网状态；测试可在用例内改值后调用 [emitMockConnectivity]。
+List<String> mockConnectivityCheckResults = ['wifi'];
+
 /// 让平台通道在测试环境中不抛异常（ApiClient 构造时会订阅
 /// connectivity_plus 事件流）。应在每个测试文件的 main() 最前调用。
 void ensureTestBinding() {
@@ -92,7 +95,17 @@ void ensureTestBinding() {
       // EventChannel 的 listen/cancel 期望返回 null 表示成功；
       // checkConnectivity 期望返回连接类型列表。
       if (call.method == 'listen' || call.method == 'cancel') return null;
-      return ['wifi'];
+      return mockConnectivityCheckResults;
     },
+  );
+}
+
+/// 模拟 connectivity_plus 推送一次网络状态变化。
+Future<void> emitMockConnectivity(List<String> results) async {
+  await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .handlePlatformMessage(
+    'dev.fluttercommunity.plus/connectivity_status',
+    const StandardMethodCodec().encodeSuccessEnvelope(results),
+    (_) {},
   );
 }

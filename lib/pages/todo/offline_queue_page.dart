@@ -48,16 +48,13 @@ class _OfflineQueuePageState extends State<OfflineQueuePage> {
       if (!mounted) return;
       final remaining = _items.length;
       final msg = provider.errorMessage ??
-          (remaining == 0
-              ? '同步完成'
-              : '仍有 $remaining 条未同步，可点右侧菜单逐条重试');
+          (remaining == 0 ? '同步完成' : '仍有 $remaining 条未同步，可点右侧菜单逐条重试');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(msg),
-          backgroundColor:
-              provider.errorMessage == null && remaining == 0
-                  ? null
-                  : Colors.orange,
+          backgroundColor: provider.errorMessage == null && remaining == 0
+              ? null
+              : Colors.orange,
         ),
       );
     } finally {
@@ -239,11 +236,19 @@ class _OfflineQueuePageState extends State<OfflineQueuePage> {
   }
 
   Widget _buildTile(OfflineOperation op) {
-    final isCreate = op.type == OperationType.create;
     final isStudent = op.entityType == 'student';
     final name = (op.data['name'] ?? '').toString().trim();
-    final title = '${isCreate ? '新增' : '修改'}${isStudent ? '学生' : '人员'} · '
-        '${name.isEmpty ? op.entityId : name}';
+    final target = name.isEmpty ? op.entityId : name;
+    final photoType = (op.data['photo_type'] ?? '').toString().trim();
+    final title = switch (op.type) {
+      OperationType.create => '新增${isStudent ? '学生' : '人员'} · $target',
+      OperationType.update => '修改${isStudent ? '学生' : '人员'} · $target',
+      OperationType.delete => '删除${isStudent ? '学生' : '人员'} · $target',
+      OperationType.addPhoto =>
+        '新增照片${photoType.isEmpty ? '' : ' · $photoType'} · $target',
+      OperationType.deletePhoto =>
+        '删除照片${photoType.isEmpty ? '' : ' · $photoType'} · $target',
+    };
     final statusColor = _statusColor(op.status);
 
     return Card(
@@ -251,9 +256,13 @@ class _OfflineQueuePageState extends State<OfflineQueuePage> {
         leading: CircleAvatar(
           backgroundColor: statusColor.withValues(alpha: 0.12),
           child: Icon(
-            isStudent
-                ? Icons.school_outlined
-                : (isCreate ? Icons.person_add : Icons.edit),
+            switch (op.type) {
+              OperationType.create => Icons.person_add,
+              OperationType.update => Icons.edit,
+              OperationType.delete => Icons.person_remove,
+              OperationType.addPhoto => Icons.add_photo_alternate,
+              OperationType.deletePhoto => Icons.delete_outline,
+            },
             color: statusColor,
           ),
         ),
@@ -262,14 +271,12 @@ class _OfflineQueuePageState extends State<OfflineQueuePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 2),
-            Text('身份证 ${op.entityId}',
-                style: const TextStyle(fontSize: 12)),
+            Text('身份证 ${op.entityId}', style: const TextStyle(fontSize: 12)),
             Row(
               children: [
                 Text(
                   '保存于 ${_formatTime(op.createdAt)}',
-                  style:
-                      TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
                 const SizedBox(width: 6),
                 Text(

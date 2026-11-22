@@ -72,4 +72,44 @@ void main() {
     final hits = PersonOfflineStore.filterPersons(many, '村民', limit: 50);
     expect(hits.length, 50);
   });
+
+  test('本地修改只覆盖提交字段，保留社保卡等未提交字段', () {
+    final existing = <String, dynamic>{
+      'id_card': '520100199001011234',
+      'name': '张三',
+      'phone': '13800001111',
+      'social_card1': '6222000011112222',
+      'migration_place': '浙江',
+    };
+    final merged = PersonOfflineStore.mergePerson(existing, {
+      'id_card': '520100199001011234',
+      'name': '张三改',
+      'phone': '13900009999',
+    });
+
+    expect(merged['name'], '张三改');
+    expect(merged['phone'], '13900009999');
+    expect(merged['social_card1'], '6222000011112222');
+    expect(merged['migration_place'], '浙江');
+    expect(existing['name'], '张三');
+  });
+
+  test('就读信息从 __education 合并进 education，且不残留临时键', () {
+    final merged = PersonOfflineStore.mergePerson(
+      {
+        'name': '张小明',
+        'education': {'school_name': '旧小学', 'class_name': '一班'},
+      },
+      {
+        'name': '张小明',
+        '__education': {'school_name': '新小学', 'grade': '三年级'},
+      },
+    );
+
+    expect(merged.containsKey('__education'), isFalse);
+    final education = merged['education'] as Map<String, dynamic>;
+    expect(education['school_name'], '新小学');
+    expect(education['class_name'], '一班');
+    expect(education['grade'], '三年级');
+  });
 }
