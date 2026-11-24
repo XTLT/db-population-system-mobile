@@ -108,7 +108,7 @@ class _SignaturePadPageState extends State<SignaturePadPage> {
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: Text(
-                '请申请人在下方框内手写姓名。确认后签名图只嵌入申请表 PDF；'
+                '请申请人在下方框内手写姓名。'
                 '村负责人和五个审批机构仍保留打印后手写/盖章，Excel 保留空白手签位。',
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
