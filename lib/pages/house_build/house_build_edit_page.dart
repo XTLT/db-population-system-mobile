@@ -55,6 +55,22 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
     ['1', '1.是'],
     ['2', '2.否'],
   ];
+  // 材料8 会议记录结论：值直接存中文，导出时按值打印文字（不再打 □）
+  static const _meetingYesNoOptions = [
+    ['', '未选择'],
+    ['是', '是'],
+    ['否', '否'],
+  ];
+  static const _meetingDisputeOptions = [
+    ['', '未选择'],
+    ['有', '有'],
+    ['无', '无'],
+  ];
+  static const _meetingApproveOptions = [
+    ['', '未选择'],
+    ['同意', '同意'],
+    ['不同意', '不同意'],
+  ];
   static const _mirrorSourceKeys = [
     'foundation_area', 'build_type', 'land_type',
     'house_floor_area', 'floors', 'building_height',
@@ -227,6 +243,11 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
       _toast('申请宅基地面积不能为空（会写入面积统计字段）');
       return;
     }
+    final missingMeeting = _meetingMissingItems();
+    if (missingMeeting.isNotEmpty) {
+      final goOn = await _confirmMeetingMissing(missingMeeting);
+      if (!goOn) return;
+    }
     _data['owner_id_card'] = idCard.toUpperCase();
     setState(() => _saving = true);
     try {
@@ -244,6 +265,52 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  List<String> _meetingMissingItems() {
+    final missing = <String>[];
+    if ((_data['meeting_truthful'] ?? '').toString().isEmpty) {
+      missing.add('申请情况是否属实');
+    }
+    if ((_data['meeting_qualified'] ?? '').toString().isEmpty) {
+      missing.add('是否符合条件及要求');
+    }
+    if ((_data['meeting_dispute'] ?? '').toString().isEmpty) {
+      missing.add('相邻权利人是否有异议');
+    }
+    if ((_data['meeting_dispute'] ?? '').toString() == '有' &&
+        (_data['meeting_dispute_valid'] ?? '').toString().isEmpty) {
+      missing.add('异议是否成立');
+    }
+    if ((_data['meeting_approve'] ?? '').toString().isEmpty) {
+      missing.add('会议是否通过');
+    }
+    return missing;
+  }
+
+  Future<bool> _confirmMeetingMissing(List<String> missing) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('会议记录结论未选完'),
+        content: Text(
+          '还有 ${missing.length} 项没有选择：${missing.join('、')}\n\n'
+          '建议返回补选。未选的项导出的 PDF 会打印 □ 留手填；'
+          '多户共用一张会议记录、各户选择不一致时会按户分别成文。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('返回补选'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('仍要保存'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
   }
 
   bool get _hasSignature =>
@@ -306,6 +373,8 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
     'approval_address', 'approval_build_type', 'approval_land_type',
     'approval_house_floor_area', 'approval_floors', 'approval_height',
     'applicant_signature', 'applicant_signature_at',
+    'meeting_truthful', 'meeting_qualified', 'meeting_dispute',
+    'meeting_dispute_valid', 'meeting_approve',
   ];
 
   @override
@@ -473,6 +542,18 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
           _field('village_opinion', '意见', lines: 3),
           _field('village_leader', '负责人（仅存档，打印留空）'),
           _field('village_date', '日期（仅存档，打印留空）', hint: '如 2025年11月20日'),
+        ]),
+        _card('会议记录结论（材料8，选中后 PDF 直接打印文字）', [
+          _dropdown('meeting_truthful', '申请情况属实', _meetingYesNoOptions),
+          _dropdown('meeting_qualified', '符合条件及要求', _meetingYesNoOptions),
+          _dropdown('meeting_dispute', '相邻权利人有异议', _meetingDisputeOptions),
+          _dropdown('meeting_dispute_valid', '异议成立（有异议时选）', _meetingYesNoOptions),
+          _dropdown('meeting_approve', '会议是否通过', _meetingApproveOptions),
+          const Text(
+            '选好后 PDF 直接打印成文字；未选的项会打印 □ 留手填，保存前也会提醒补选。'
+            '多户共用一张会议记录、各户情况不一致时，会按户分别写成一条意见。',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
         ]),
         const SizedBox(height: 24),
       ],
