@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'config/app_config.dart';
 import 'providers/auth_provider.dart';
@@ -114,6 +115,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           return MaterialApp(
             navigatorKey: _navigatorKey,
             title: AppConfig.appName,
+            // 固定中文：长按输入框的“剪切/复制/粘贴/全选”等系统菜单、
+            // 日期选择器等 Material 组件文案才会是中文（否则回落到英文）。
+            locale: const Locale('zh', 'CN'),
+            supportedLocales: const [
+              Locale('zh', 'CN'),
+              Locale('en', 'US'),
+            ],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
             theme: AppTheme.createTheme(
               seedColor: themeProvider.seedColor,
               brightness: Brightness.light,

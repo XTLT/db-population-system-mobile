@@ -12,6 +12,10 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # 中文本地化（复制/粘贴/全选等系统菜单中文）
+  flutter_localizations:
+    sdk: flutter
+
   # 缃戠粶璇锋眰
   dio: ^5.7.0
   
@@ -37,7 +41,7 @@ dependencies:
   fl_chart: ^0.69.0
   
   # 鍥介檯鍖?
-  intl: ^0.19.0
+  intl: ^0.20.3
   
   # 鏉冮檺绠＄悊
   permission_handler: ^11.3.1
