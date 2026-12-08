@@ -20,6 +20,8 @@ import '../user/user_management_page.dart';
 import '../notification/send_notification_page.dart';
 import '../../widgets/update_dialog.dart';
 import '../../services/update_service.dart';
+import '../../services/cert_store.dart';
+import 'package:file_picker/file_picker.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -35,6 +37,7 @@ class _SettingsPageState extends State<SettingsPage>
   bool _isTesting = false;
   Map<String, dynamic>? _testResult;
   List<Map<String, dynamic>> _allDomainResults = [];
+  String _certStatusText = '检查中…';
 
   // 缓存管理 / 数据同步（由 AppSettingsPage 合并而来）
   int _networkCacheSize = 0;
@@ -54,6 +57,79 @@ class _SettingsPageState extends State<SettingsPage>
     _urlController.text = AppConfig.apiBaseUrl;
     _loadBackupUrls();
     _loadCacheInfo();
+    _loadCertStatus();
+  }
+
+  Future<void> _loadCertStatus() async {
+    final text = await CertStore.statusText();
+    if (!mounted) return;
+    setState(() => _certStatusText = text);
+  }
+
+  /// 导入本村证书：一次选齐 server.crt / client.crt / client.key 三个文件
+  Future<void> _importVillageCerts() async {
+    final result = await FilePicker.platform.pickFiles(
+      allowMultiple: true,
+      type: FileType.any,
+      dialogTitle: '选择本村的证书文件（server.crt / client.crt / client.key）',
+    );
+    if (result == null || result.files.isEmpty) return;
+
+    final paths = result.files
+        .map((f) => f.path)
+        .whereType<String>()
+        .toList(growable: false);
+    if (paths.isEmpty) {
+      _toast('读不到所选文件，请换一个目录再试');
+      return;
+    }
+
+    final (imported, missing) = await CertStore.importFromFiles(paths);
+    if (imported.isEmpty) {
+      _toast('所选文件里没有证书（需要 server.crt / client.crt / client.key）');
+      return;
+    }
+
+    await ApiClient().reloadCertificates();
+    await _loadCertStatus();
+
+    if (missing.isNotEmpty) {
+      _toast('已导入 ${imported.join('、')}，还缺 ${missing.join('、')}');
+    } else {
+      _toast('证书已导入，重新登录后即使用本村数据');
+    }
+  }
+
+  Future<void> _clearVillageCerts() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('确认'),
+        content: const Text('清除导入的证书，恢复为安装包内置证书？\n\n清除后将无法连接本村服务器，除非重新导入证书。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('清除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await CertStore.clearImported();
+    await ApiClient().reloadCertificates();
+    await _loadCertStatus();
+    _toast('已恢复内置证书');
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   @override
@@ -557,6 +633,47 @@ class _SettingsPageState extends State<SettingsPage>
                           ),
                         ),
                       ],
+                    ],
+                  ),
+
+                  const SizedBox(height: 24),
+                  const Divider(),
+                  const SizedBox(height: 24),
+
+                  // 村证书：多村部署时换村只换证书，不必换 APK
+                  _buildSection(
+                    '本村证书',
+                    [
+                      Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.verified_user),
+                          title: const Text('证书状态'),
+                          subtitle: Text(_certStatusText),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        '一个村一套服务器和一套证书。换村时点“导入证书”，'
+                        '一次选齐 server.crt、client.crt、client.key 三个文件，'
+                        '导入后重新登录即可看到本村数据。',
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: _importVillageCerts,
+                            icon: const Icon(Icons.upload_file),
+                            label: const Text('导入证书'),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton.icon(
+                            onPressed: _clearVillageCerts,
+                            icon: const Icon(Icons.restore),
+                            label: const Text('恢复内置证书'),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
 

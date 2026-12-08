@@ -3,12 +3,12 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart';
 import '../config/app_config.dart';
 import '../services/network_cache.dart';
 import '../services/domain_service.dart';
 import '../services/connectivity_service.dart';
+import '../services/cert_store.dart';
 
 class ApiClient {
   static final ApiClient _instance = ApiClient._internal();
@@ -225,12 +225,13 @@ class ApiClient {
     ));
   }
   
-  /// 从 assets 加载服务器证书，计算 SHA-256 指纹用于钉扎验证；
+  /// 从证书仓库（导入的优先，其次 APK 内置）加载服务器证书算指纹，
   /// 同时加载客户端证书（client.crt/client.key）构造 mTLS 上下文
   Future<void> _loadPinnedCert() async {
     try {
-      final data = await rootBundle.load('assets/certs/server.crt');
-      final pemStr = String.fromCharCodes(data.buffer.asUint8List());
+      final data = await CertStore.load('server.crt');
+      if (data == null) throw StateError('server.crt 不存在');
+      final pemStr = String.fromCharCodes(data);
       final derBytes = _pemToDer(pemStr);
       _pinnedCertFingerprint = sha256.convert(derBytes).toString();
       debugPrint('证书钉扎: 已加载服务器证书指纹');
@@ -239,16 +240,29 @@ class ApiClient {
     }
     // mTLS：加载客户端证书与私钥（服务器 verify=2 强制要求客户端出示证书）
     try {
-      final cData = await rootBundle.load('assets/certs/client.crt');
-      final kData = await rootBundle.load('assets/certs/client.key');
+      final cData = await CertStore.load('client.crt');
+      final kData = await CertStore.load('client.key');
+      if (cData == null || kData == null) {
+        throw StateError('客户端证书缺失');
+      }
       final sc = SecurityContext(withTrustedRoots: false);
-      sc.useCertificateChainBytes(cData.buffer.asUint8List());
-      sc.usePrivateKeyBytes(kData.buffer.asUint8List());
+      sc.useCertificateChainBytes(cData);
+      sc.usePrivateKeyBytes(kData);
       _mtlsContext = sc;
       debugPrint('证书钉扎+mTLS: 已加载客户端证书');
     } catch (e) {
       debugPrint('mTLS: 加载客户端证书失败: $e');
     }
+  }
+
+  /// 设置页导入/清除村证书后调用：重新加载证书并让连接层用新证书
+  Future<void> reloadCertificates() async {
+    _pinnedCertFingerprint = null;
+    _mtlsContext = null;
+    await _loadPinnedCert();
+    _initCertificatePinning();
+    _effectiveBaseUrl = null;
+    debugPrint('证书已重新加载，下次请求使用新证书');
   }
 
   /// PEM 转 DER（去头尾、Base64 解码）
