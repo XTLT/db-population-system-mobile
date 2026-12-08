@@ -43,6 +43,7 @@ class PersonFormWidgets {
     bool enabled = true,
     bool readOnly = false,
     String? hintText,
+    RegExp? pasteFilter,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -54,6 +55,9 @@ class PersonFormWidgets {
           hintText: hintText,
           border: const OutlineInputBorder(),
           filled: !enabled,
+          suffixIcon: (pasteFilter != null && enabled && !readOnly)
+              ? _PasteButton(controller: controller, filter: pasteFilter)
+              : null,
         ),
         validator: validator,
         keyboardType: keyboardType,
@@ -138,6 +142,75 @@ class PersonFormWidgets {
         ],
         onChanged: onChanged,
       ),
+    );
+  }
+}
+
+/// 输入框右侧常驻的“粘贴”按钮。
+///
+/// 安卓上长按输入框弹出的系统菜单偶尔不再出现（第二次长按没有“粘贴”），
+/// 电话、身份证这类高频粘贴的字段留一个固定入口，点一下直接把剪贴板写进去，
+/// 不依赖长按菜单，也不受系统剪贴板菜单收起的影响。
+class _PasteButton extends StatelessWidget {
+  const _PasteButton({required this.controller, required this.filter});
+
+  final TextEditingController controller;
+
+  /// 允许粘贴进来的字符，例如电话是数字、身份证是数字加 X。
+  final RegExp filter;
+
+  static const _fullWidth = '０１２３４５６７８９Ｘｘ';
+  static const _halfWidth = '0123456789Xx';
+
+  /// 全角数字转半角，再按 [filter] 过滤掉空格、横杠、加号等无用字符。
+  String _normalize(String raw) {
+    final buffer = StringBuffer();
+    for (final ch in raw.split('')) {
+      final index = _fullWidth.indexOf(ch);
+      buffer.write(index >= 0 ? _halfWidth[index] : ch);
+    }
+    return buffer
+        .toString()
+        .split('')
+        .where((c) => filter.hasMatch(c))
+        .join();
+  }
+
+  Future<void> _paste(BuildContext context) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    String raw = '';
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      raw = data?.text ?? '';
+    } catch (_) {
+      raw = '';
+    }
+
+    final text = _normalize(raw);
+    if (text.isEmpty) {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('剪贴板里没有可粘贴的数字，请先复制号码')),
+      );
+      return;
+    }
+
+    final value = controller.value;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : value.text.length;
+    final end = selection.isValid ? selection.end : value.text.length;
+    controller.value = TextEditingValue(
+      text: value.text.replaceRange(start, end, text),
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      icon: const Icon(Icons.content_paste, size: 18),
+      tooltip: '粘贴',
+      visualDensity: VisualDensity.compact,
+      onPressed: () => _paste(context),
     );
   }
 }

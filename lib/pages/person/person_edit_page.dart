@@ -767,6 +767,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                         FilteringTextInputFormatter.allow(RegExp(r'[0-9Xx]')),
                       ],
                       enabled: widget.person == null,
+                      pasteFilter: RegExp(r'[0-9Xx]'),
                     ),
                     _buildTextField(
                       controller: _nameController,
@@ -801,6 +802,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
                       inputFormatters: [
                         FilteringTextInputFormatter.allow(RegExp(r'[0-9]')),
                       ],
+                      pasteFilter: RegExp(r'[0-9]'),
                     ),
                     _buildTextField(
                       controller: _addressController,
@@ -1202,6 +1204,7 @@ class _PersonEditPageState extends State<PersonEditPage> {
     bool enabled = true,
     bool readOnly = false,
     String? hintText,
+    RegExp? pasteFilter,
   }) =>
       PersonFormWidgets.textField(
         controller: controller,
@@ -1213,5 +1216,6 @@ class _PersonEditPageState extends State<PersonEditPage> {
         enabled: enabled,
         readOnly: readOnly,
         hintText: hintText,
+        pasteFilter: pasteFilter,
       );
 }
