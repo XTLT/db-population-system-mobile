@@ -78,6 +78,9 @@ RequestRecorder installMockAdapter(
 void resetApiClientState() {
   ApiClient().clearToken();
   ApiClient().resetEffectiveBaseUrl();
+  // 测试环境没有真实服务端：默认按“在线”走 mock 适配器。
+  // 想验证离线分支的用例，在用例内单独置 false。
+  ApiClient().reachableOverride = true;
 }
 
 /// 当前 mock 的联网状态；测试可在用例内改值后调用 [emitMockConnectivity]。

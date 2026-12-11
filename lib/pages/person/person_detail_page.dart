@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/person.dart';
+import '../../api/api_client.dart';
 import '../../api/person_api.dart';
 import '../../services/connectivity_service.dart';
 import '../../services/offline_data_service.dart';
@@ -87,10 +88,11 @@ class _PersonDetailPageState extends State<PersonDetailPage>
       _errorMessage = null;
     });
 
-    final online = await ConnectivityService().isConnected();
+    final online = await ApiClient().isServerReachable();
     if (_preferOffline || !online) {
       final ok = await _loadOfflineData().timeout(
-        const Duration(seconds: 3),
+        // 3 秒太紧：首次要把整包 JSON 解析进内存，中低端机上会误判超时。
+        const Duration(seconds: 10),
         onTimeout: () => false,
       );
       if (!ok && mounted && _errorMessage == null) {

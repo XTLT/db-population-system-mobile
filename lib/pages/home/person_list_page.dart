@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import '../../models/person.dart';
+import '../../api/api_client.dart';
 import '../../api/person_api.dart';
 import '../../api/batch_operation_api.dart';
 import '../../services/offline_data_service.dart';
@@ -366,10 +367,10 @@ class _PersonListPageState extends State<PersonListPage> {
     final isPhone = RegExp(r'^1[3-9][0-9]{9}$').hasMatch(input);
     final isNumeric = RegExp(r'^[0-9]{1,20}$').hasMatch(input);
 
-    // 只在真正没有网络时直接查本地快照；网络恢复后应自动回到在线查询，
-    // 不能因为上一次曾回退离线就一直停留在旧快照。
-    final online = await ConnectivityService().isConnected();
-    final preferOffline = !online;
+    // 先探服务端端口（2 秒）：服务器关机时不必等 Dio 15 秒超时，
+    // 直接走本机离线数据；服务端恢复后自动回到在线查询。
+    final reachable = await ApiClient().isServerReachable();
+    final preferOffline = !reachable;
 
     setState(() {
       _isLoading = true;
@@ -380,25 +381,36 @@ class _PersonListPageState extends State<PersonListPage> {
 
     if (preferOffline) {
       final offline = await _searchOffline(raw);
-      if (offline != null) {
+      if (offline == null) {
+        // 服务端不可达、本机又没下载过离线数据：立刻说清楚，
+        // 不要让用户干等在线请求超时。
         if (!mounted) return;
         setState(() {
-          _persons = offline;
           _isLoading = false;
-          _errorMessage = null;
-          _usingOfflineData = true;
+          _persons = [];
+          _usingOfflineData = false;
+          _errorMessage = '服务器未连接，本机也没有离线数据。\n'
+              '请联网后到“设置 → 数据管理”下载离线查询数据。';
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              offline.isEmpty
-                  ? '离线数据中未找到相关记录（下载于 ${_formatOfflineTime()}）'
-                  : '已使用离线数据：找到 ${offline.length} 条（下载于 ${_formatOfflineTime()}）',
-            ),
-          ),
-        );
         return;
       }
+      if (!mounted) return;
+      setState(() {
+        _persons = offline;
+        _isLoading = false;
+        _errorMessage = null;
+        _usingOfflineData = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            offline.isEmpty
+                ? '离线数据中未找到相关记录（下载于 ${_formatOfflineTime()}）'
+                : '已使用离线数据：找到 ${offline.length} 条（下载于 ${_formatOfflineTime()}）',
+          ),
+        ),
+      );
+      return;
     }
 
     try {
@@ -474,6 +486,10 @@ class _PersonListPageState extends State<PersonListPage> {
   }
 
   /// 返回 null 表示本机还没有下载过离线数据；返回列表表示已用离线数据查询（可能为空）。
+  ///
+  /// 超时从 2 秒放宽到 10 秒：首次查询要把整包 JSON（村庄数据几 MB）
+  /// 解析进内存，中低端手机 2 秒往往不够，会让“已下载离线数据”的用户
+  /// 反而查不到。
   Future<List<Person>?> _searchOffline(String input) async {
     try {
       final hits = await () async {
@@ -482,7 +498,7 @@ class _PersonListPageState extends State<PersonListPage> {
         _offlineSavedAt = info.savedAt;
         return await PersonOfflineStore.instance.search(input);
       }()
-          .timeout(const Duration(seconds: 2));
+          .timeout(const Duration(seconds: 10));
       return hits;
     } catch (_) {
       // 没有下载过、文件损坏或测试环境无存储插件，都按“没有离线数据”处理。

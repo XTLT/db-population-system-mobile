@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:population_mobile/api/api_client.dart';
 import 'package:population_mobile/pages/home/person_list_page.dart';
 
 import '../test_helpers.dart';
@@ -112,9 +113,28 @@ void main() {
     await tester.tap(find.byIcon(Icons.send));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    await tester.pump(const Duration(seconds: 3));
+    // 在线失败后会尝试离线数据，离线读取超时为 10 秒
+    await tester.pump(const Duration(seconds: 11));
 
     // 错误体（_errorMessage）与 SnackBar 均应包含错误信息
     expect(find.textContaining('服务器内部错误'), findsWidgets);
+  });
+
+  testWidgets('服务器不可达且本机无离线数据时给出明确提示', (tester) async {
+    installMockAdapter((options) async => jsonResponse({'results': []}));
+    // 模拟“服务器关机”：端口探测失败
+    ApiClient().reachableOverride = false;
+
+    await tester.pumpWidget(const MaterialApp(home: PersonListPage()));
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), '张');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // 离线读取超时为 10 秒，读不到再给出提示
+    await tester.pump(const Duration(seconds: 11));
+
+    expect(find.textContaining('本机也没有离线数据'), findsOneWidget);
   });
 }

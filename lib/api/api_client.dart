@@ -24,6 +24,9 @@ class ApiClient {
   /// 由 MainApp 注册到 AuthProvider，ApiClient 本身不依赖登录态实现。
   Future<void> Function()? onUnauthorized;
 
+  /// 仅供测试：强制 [isServerReachable] 的返回，null 表示走真实探测。
+  bool? reachableOverride;
+
   final Map<String, int> _activeRequests = {};
   static const int _maxConcurrentRequests = 20;  
   
@@ -400,6 +403,32 @@ class ApiClient {
       final response = await dio.get('$url/api/health');
       return response.statusCode == 200;
     } catch (e) {
+      return false;
+    }
+  }
+
+  /// 服务端是否在线：只做一次 TCP 握手，不发业务请求、不校验证书。
+  ///
+  /// 服务器关机或网线断开时，Dio 要等到 15 秒连接超时才报错，
+  /// 用户这段时间只能看着转圈。查询前先用 2 秒探一下端口，
+  /// 探不通就直接走本机离线数据。
+  Future<bool> isServerReachable({
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final forced = reachableOverride;
+    if (forced != null) return forced;
+    // widget/单元测试里没有真实网络：保持“在线”分支，让 mock 适配器照常生效。
+    if (Platform.environment['FLUTTER_TEST'] == 'true') return true;
+    try {
+      final uri = Uri.parse(
+        AppConfig.normalizeUrl(_effectiveBaseUrl ?? AppConfig.apiBaseUrl),
+      );
+      if (uri.host.isEmpty) return false;
+      final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+      final socket = await Socket.connect(uri.host, port, timeout: timeout);
+      socket.destroy();
+      return true;
+    } catch (_) {
       return false;
     }
   }
