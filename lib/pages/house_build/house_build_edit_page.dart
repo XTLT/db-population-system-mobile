@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../api/house_build_api.dart';
+import '../../api/person_api.dart';
+import '../../models/person.dart';
 import 'signature_pad_page.dart';
 
 /// 宅基地建房申请录入/编辑：申请表 + 审批表两个页签，保存后可导出 Excel/PDF。
@@ -17,8 +22,10 @@ class HouseBuildEditPage extends StatefulWidget {
 class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
   final Map<String, dynamic> _data = {};
   final List<Map<String, dynamic>> _members = [];
+  final List<Map<String, dynamic>> _photos = [];
   final Map<String, Map<String, dynamic>> _approvals = {};
   final _idCardController = TextEditingController();
+  final _nameController = TextEditingController();
 
   int _version = 0;
   bool _loading = false;
@@ -100,6 +107,7 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
   @override
   void dispose() {
     _idCardController.dispose();
+    _nameController.dispose();
     super.dispose();
   }
 
@@ -117,6 +125,13 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
           ..clear()
           ..addAll(((detail['members'] ?? []) as List<dynamic>)
               .map((e) => Map<String, dynamic>.from(e as Map)));
+        _photos
+          ..clear()
+          ..addAll(((detail['photos'] ?? []) as List<dynamic>)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .where((e) => (e['data'] ?? '').toString().isNotEmpty));
+        _sortPhotos();
         final approvals = (detail['approvals'] ?? {}) as Map<String, dynamic>;
         for (final group in _approvalGroups) {
           final item = (approvals[group[0]] ?? {}) as Map<String, dynamic>;
@@ -140,10 +155,25 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
   }
 
   Future<void> _prefill() async {
-    final idCard = _idCardController.text.trim().toUpperCase();
-    if (idCard.isEmpty) {
-      _toast('请先输入申请人身份证号');
+    var idCard = _idCardController.text.trim().toUpperCase();
+    final name = _nameController.text.trim();
+    if (idCard.isEmpty && name.isEmpty) {
+      _toast('请输入申请人身份证号，或输入姓名按姓名带出');
       return;
+    }
+    if (idCard.isEmpty) {
+      final person = await _pickPersonByName(name);
+      if (person == null) return;
+      idCard = (person.idCard ?? '').trim().toUpperCase();
+      if (idCard.isEmpty) {
+        _toast('该人员在人口库中没有身份证号，请手工填写');
+        return;
+      }
+      _idCardController.text = idCard;
+      if ((person.name ?? '').isNotEmpty) {
+        _data['owner_name'] = person.name;
+        _version++;
+      }
     }
     try {
       final result = await HouseBuildApi.prefill(idCard);
@@ -189,6 +219,60 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
     }
   }
 
+  /// 按姓名查人口库；同名同姓时列出身份证号让人选，避免带错人。
+  Future<Person?> _pickPersonByName(String name) async {
+    final List<Person> rows;
+    try {
+      rows = await PersonApi.searchByName(name);
+    } catch (e) {
+      _toast('按姓名查询失败：$e');
+      return null;
+    }
+    final exact = rows
+        .where((p) => (p.name ?? '').trim() == name)
+        .toList(growable: false);
+    final list = exact.isNotEmpty ? exact : rows;
+    if (list.isEmpty) {
+      _toast('人口库中没有找到该姓名');
+      return null;
+    }
+    if (list.length == 1) return list.first;
+    if (!mounted) return null;
+    return showDialog<Person>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('共 $name（${list.length} 人），请按身份证号选择'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 320,
+          child: ListView.separated(
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (_, index) {
+              final p = list[index];
+              return ListTile(
+                dense: true,
+                title: Text(p.name ?? ''),
+                subtitle: Text(
+                  '身份证：${p.idCard ?? ''}'
+                  '${(p.groupName ?? '').isEmpty ? '' : '  ${p.groupName}'}',
+                ),
+                trailing: Text(p.age ?? ''),
+                onTap: () => Navigator.of(ctx).pop(p),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Map<String, dynamic> _payload() {
     final members = <Map<String, dynamic>>[];
     for (int i = 0; i < _members.length; i++) {
@@ -223,6 +307,17 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
       for (final group in _approvalGroups) group[0]: _approvals[group[0]],
     };
     payload['members'] = members;
+    payload['photos'] = [
+      for (final photo in _photos)
+        {
+          'id': (photo['id'] ?? '').toString(),
+          'kind': (photo['kind'] ?? '').toString(),
+          'seq': (photo['seq'] ?? '').toString(),
+          // 已入库的照片只传 id，服务端沿用原图；新照片才带 base64
+          if ((photo['id'] ?? '').toString().isEmpty)
+            'data': (photo['data'] ?? '').toString(),
+        },
+    ];
     payload['status'] = (_data['status'] ?? 'draft').toString();
     return payload;
   }
@@ -258,6 +353,14 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
       final saved = (result['data'] ?? result) as Map<String, dynamic>;
       _appId = (saved['id'] ?? _appId).toString();
       _appNo = (saved['app_no'] ?? _appNo).toString();
+      // 用服务端回传的照片（已带 id）刷新，下次保存就不用重传 base64
+      final savedPhotos = (saved['photos'] as List<dynamic>?) ?? const [];
+      if (savedPhotos.isNotEmpty) {
+        _photos
+          ..clear()
+          ..addAll(savedPhotos.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
+        _sortPhotos();
+      }
       if (!mounted) return;
       _toast('已保存：$_appNo');
     } catch (e) {
@@ -341,6 +444,174 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
       _data['applicant_signature_at'] = '';
       _version++;
     });
+  }
+
+  // ---------- 证件材料：身份证正反面、户口簿各页 ----------
+  static const _photoKindLabels = {
+    'id_front': '身份证正面',
+    'id_back': '身份证反面',
+    'household': '户口簿',
+  };
+
+  bool _hasPhoto(String kind) => _photos.any((p) => p['kind'] == kind);
+
+  void _sortPhotos() {
+    const order = {'id_front': 0, 'id_back': 1, 'household': 2};
+    _photos.sort((a, b) => (order[a['kind']] ?? 9).compareTo(order[b['kind']] ?? 9));
+  }
+
+  String _photoLabel(Map<String, dynamic> photo) {
+    final kind = (photo['kind'] ?? '').toString();
+    if (kind != 'household') return _photoKindLabels[kind] ?? '照片';
+    final index = _photos
+            .where((p) => p['kind'] == 'household')
+            .toList()
+            .indexOf(photo) +
+        1;
+    return '户口簿第$index页';
+  }
+
+  Future<void> _addPhoto(String kind) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('拍照'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('从相册选择'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null) return;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 82,
+      );
+      if (picked == null) return;
+      final data = base64Encode(await picked.readAsBytes());
+      if (!mounted) return;
+      setState(() {
+        if (kind != 'household') {
+          _photos.removeWhere((p) => p['kind'] == kind);
+        }
+        _photos.add({'id': '', 'kind': kind, 'seq': '', 'data': data});
+        _sortPhotos();
+        _version++;
+      });
+      _toast('已添加${_photoKindLabels[kind]}，保存后写入服务器');
+    } catch (e) {
+      _toast('$e');
+    }
+  }
+
+  void _removePhoto(Map<String, dynamic> photo) {
+    setState(() {
+      _photos.remove(photo);
+      _version++;
+    });
+  }
+
+  void _previewPhoto(Map<String, dynamic> photo) {
+    final raw = (photo['data'] ?? '').toString();
+    try {
+      final bytes = base64Decode(raw);
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppBar(
+                title: Text(_photoLabel(photo)),
+                automaticallyImplyLeading: false,
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              Flexible(
+                child: InteractiveViewer(
+                  child: Image.memory(bytes, fit: BoxFit.contain),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      _toast('这张照片读取失败，请重新拍照或选择');
+    }
+  }
+
+  Widget _photoThumb(Map<String, dynamic> photo) {
+    Widget child;
+    try {
+      child = Image.memory(
+        base64Decode((photo['data'] ?? '').toString()),
+        width: 96,
+        height: 72,
+        fit: BoxFit.cover,
+      );
+    } catch (e) {
+      child = const SizedBox(
+        width: 96,
+        height: 72,
+        child: Icon(Icons.broken_image_outlined),
+      );
+    }
+    return InkWell(
+      onTap: () => _previewPhoto(photo),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            children: [
+              ClipRRect(borderRadius: BorderRadius.circular(4), child: child),
+              Positioned(
+                right: 0,
+                top: 0,
+                child: GestureDetector(
+                  onTap: () => _removePhoto(photo),
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.close, size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          SizedBox(
+            width: 96,
+            child: Text(
+              _photoLabel(photo),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _export(String fmt) async {
@@ -439,6 +710,15 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(
+              labelText: '或输入姓名带出（同名会列身份证号选择）',
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
           if (_historyNote.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -460,7 +740,7 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
           _field('group_name', '小组'),
           _dropdown('status', '状态', _statusOptions),
         ]),
-        _card('家庭成员（最多打印 5 人）', [
+        _card('家庭成员（人数不限，申请表可续页）', [
           for (int i = 0; i < _members.length; i++) _memberRow(i),
           Align(
             alignment: Alignment.centerLeft,
@@ -537,6 +817,37 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
             '村负责人和五个审批机构仍保留打印后手写/盖章；Excel 只留空白手签位，不嵌签名图。',
             style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
+        ]),
+        _card('证件材料（身份证/户口簿）', [
+          const Text(
+            '身份证正反面导出时同一页（正面在前）；户口簿导出时一页两张。'
+            '照片随保存一起上传，重拍会替换同一类型的旧照片。',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          if (_photos.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 10, runSpacing: 8, children: [
+              for (final photo in _photos) _photoThumb(photo),
+            ]),
+          ],
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton.icon(
+              onPressed: () => _addPhoto('id_front'),
+              icon: const Icon(Icons.badge_outlined, size: 18),
+              label: Text(_hasPhoto('id_front') ? '重拍身份证正面' : '身份证正面'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _addPhoto('id_back'),
+              icon: const Icon(Icons.credit_card_outlined, size: 18),
+              label: Text(_hasPhoto('id_back') ? '重拍身份证反面' : '身份证反面'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _addPhoto('household'),
+              icon: const Icon(Icons.menu_book_outlined, size: 18),
+              label: const Text('户口簿（可多张）'),
+            ),
+          ]),
         ]),
         _card('村（组）意见', [
           _field('village_opinion', '意见', lines: 3),
