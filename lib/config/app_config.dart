@@ -21,7 +21,6 @@ class AppConfig {
   
   
   static const String appName = '人口通';
-  static const String appVersion = '0.0.42';
   
   
   

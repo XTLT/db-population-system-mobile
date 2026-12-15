@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_config.dart';
@@ -38,6 +39,7 @@ class _SettingsPageState extends State<SettingsPage>
   Map<String, dynamic>? _testResult;
   List<Map<String, dynamic>> _allDomainResults = [];
   String _certStatusText = '检查中…';
+  String _appVersion = '';
 
   // 缓存管理 / 数据同步（由 AppSettingsPage 合并而来）
   int _networkCacheSize = 0;
@@ -58,6 +60,13 @@ class _SettingsPageState extends State<SettingsPage>
     _loadBackupUrls();
     _loadCacheInfo();
     _loadCertStatus();
+    _loadAppVersion();
+  }
+
+  Future<void> _loadAppVersion() async {
+    final info = await PackageInfo.fromPlatform();
+    if (!mounted) return;
+    setState(() => _appVersion = '${info.version} (${info.buildNumber})');
   }
 
   Future<void> _loadCertStatus() async {
@@ -1012,7 +1021,7 @@ class _SettingsPageState extends State<SettingsPage>
                       ListTile(
                         leading: const Icon(Icons.verified),
                         title: const Text('版本'),
-                        subtitle: Text(AppConfig.appVersion),
+                        subtitle: Text(_appVersion.isEmpty ? '…' : _appVersion),
                       ),
                       ListTile(
                         leading: const Icon(Icons.code),
