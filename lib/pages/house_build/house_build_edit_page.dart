@@ -663,7 +663,11 @@ class _HouseBuildEditPageState extends State<HouseBuildEditPage> {
           actions: [
             TextButton(
               onPressed: _saving ? null : _save,
-              child: const Text('保存', style: TextStyle(color: Colors.white)),
+              child: _saving
+                  ? const SizedBox(
+                      width: 18, height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('保存'),
             ),
             PopupMenuButton<String>(
               onSelected: _export,
